@@ -1,0 +1,10 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/RemotePlayer.gd" id="1_remote"]
+[ext_resource type="Script" path="res://scripts/CharacterVisual.gd" id="2_visual"]
+
+[node name="RemotePlayer" type="Node2D"]
+script = ExtResource("1_remote")
+
+[node name="Visual" type="Node2D" parent="."]
+script = ExtResource("2_visual")

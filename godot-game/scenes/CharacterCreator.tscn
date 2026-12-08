@@ -1,0 +1,228 @@
+[gd_scene load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://scripts/CharacterCreator.gd" id="1_creator"]
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_panel"]
+bg_color = Color(0.11, 0.15, 0.12, 0.95)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.76, 0.66, 0.44, 0.9)
+corner_radius_top_left = 10
+corner_radius_top_right = 10
+corner_radius_bottom_right = 10
+corner_radius_bottom_left = 10
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_preview"]
+bg_color = Color(0.28, 0.44, 0.22, 1)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.55, 0.46, 0.30, 1)
+corner_radius_top_left = 8
+corner_radius_top_right = 8
+corner_radius_bottom_right = 8
+corner_radius_bottom_left = 8
+
+[node name="CharacterCreator" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("1_creator")
+
+[node name="Bg" type="ColorRect" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+color = Color(0.14, 0.22, 0.15, 1)
+
+[node name="Center" type="CenterContainer" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Panel" type="PanelContainer" parent="Center"]
+custom_minimum_size = Vector2(720, 440)
+layout_mode = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_panel")
+
+[node name="Margin" type="MarginContainer" parent="Center/Panel"]
+layout_mode = 2
+theme_override_constants/margin_left = 24
+theme_override_constants/margin_top = 20
+theme_override_constants/margin_right = 24
+theme_override_constants/margin_bottom = 20
+
+[node name="HBox" type="HBoxContainer" parent="Center/Panel/Margin"]
+layout_mode = 2
+theme_override_constants/separation = 24
+
+[node name="LeftCol" type="VBoxContainer" parent="Center/Panel/Margin/HBox"]
+custom_minimum_size = Vector2(230, 0)
+layout_mode = 2
+theme_override_constants/separation = 12
+alignment = 1
+
+[node name="PreviewTitle" type="Label" parent="Center/Panel/Margin/HBox/LeftCol"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.98, 0.92, 0.72, 1)
+theme_override_font_sizes/font_size = 18
+text = "Seu Personagem"
+horizontal_alignment = 1
+
+[node name="PreviewBox" type="PanelContainer" parent="Center/Panel/Margin/HBox/LeftCol"]
+custom_minimum_size = Vector2(220, 240)
+layout_mode = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_preview")
+
+[node name="PreviewViewport" type="Control" parent="Center/Panel/Margin/HBox/LeftCol/PreviewBox"]
+clip_contents = true
+layout_mode = 2
+
+[node name="PathFloor" type="ColorRect" parent="Center/Panel/Margin/HBox/LeftCol/PreviewBox/PreviewViewport"]
+layout_mode = 1
+anchors_preset = 12
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_top = -76.0
+grow_horizontal = 2
+grow_vertical = 0
+color = Color(0.82, 0.74, 0.56, 1)
+
+[node name="PreviewAnchor" type="Node2D" parent="Center/Panel/Margin/HBox/LeftCol/PreviewBox/PreviewViewport"]
+position = Vector2(108, 184)
+
+[node name="PreviewControls" type="HBoxContainer" parent="Center/Panel/Margin/HBox/LeftCol"]
+layout_mode = 2
+theme_override_constants/separation = 6
+alignment = 1
+
+[node name="RotateBtn" type="Button" parent="Center/Panel/Margin/HBox/LeftCol/PreviewControls"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Girar"
+
+[node name="WalkBtn" type="Button" parent="Center/Panel/Margin/HBox/LeftCol/PreviewControls"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Parar"
+
+[node name="RandomBtn" type="Button" parent="Center/Panel/Margin/HBox/LeftCol/PreviewControls"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Aleatorio"
+
+[node name="RightCol" type="VBoxContainer" parent="Center/Panel/Margin/HBox"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 8
+
+[node name="Heading" type="Label" parent="Center/Panel/Margin/HBox/RightCol"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.98, 0.92, 0.72, 1)
+theme_override_font_sizes/font_size = 18
+text = "Criacao Rapida"
+
+[node name="NameLabel" type="Label" parent="Center/Panel/Margin/HBox/RightCol"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 12
+text = "Nome do Personagem"
+
+[node name="NameInput" type="LineEdit" parent="Center/Panel/Margin/HBox/RightCol"]
+layout_mode = 2
+placeholder_text = "Digite o nome do seu heroi (2 a 16 letras)"
+max_length = 16
+
+[node name="SkinLabel" type="Label" parent="Center/Panel/Margin/HBox/RightCol"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 12
+text = "Tom de Pele"
+
+[node name="SkinSwatches" type="HBoxContainer" parent="Center/Panel/Margin/HBox/RightCol"]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="HairLabel" type="Label" parent="Center/Panel/Margin/HBox/RightCol"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 12
+text = "Estilo e Cor do Cabelo"
+
+[node name="HairStyleRow" type="HBoxContainer" parent="Center/Panel/Margin/HBox/RightCol"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="HairPrev" type="Button" parent="Center/Panel/Margin/HBox/RightCol/HairStyleRow"]
+custom_minimum_size = Vector2(36, 0)
+layout_mode = 2
+text = "<"
+
+[node name="HairStyleLabel" type="Label" parent="Center/Panel/Margin/HBox/RightCol/HairStyleRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Espetado (Heroi)"
+horizontal_alignment = 1
+
+[node name="HairNext" type="Button" parent="Center/Panel/Margin/HBox/RightCol/HairStyleRow"]
+custom_minimum_size = Vector2(36, 0)
+layout_mode = 2
+text = ">"
+
+[node name="HairSwatches" type="HBoxContainer" parent="Center/Panel/Margin/HBox/RightCol"]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="OutfitLabel" type="Label" parent="Center/Panel/Margin/HBox/RightCol"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 12
+text = "Asset de Roupa e Cor"
+
+[node name="OutfitStyleRow" type="HBoxContainer" parent="Center/Panel/Margin/HBox/RightCol"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="OutfitPrev" type="Button" parent="Center/Panel/Margin/HBox/RightCol/OutfitStyleRow"]
+custom_minimum_size = Vector2(36, 0)
+layout_mode = 2
+text = "<"
+
+[node name="OutfitStyleLabel" type="Label" parent="Center/Panel/Margin/HBox/RightCol/OutfitStyleRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Tunica Aventureiro"
+horizontal_alignment = 1
+
+[node name="OutfitNext" type="Button" parent="Center/Panel/Margin/HBox/RightCol/OutfitStyleRow"]
+custom_minimum_size = Vector2(36, 0)
+layout_mode = 2
+text = ">"
+
+[node name="OutfitSwatches" type="HBoxContainer" parent="Center/Panel/Margin/HBox/RightCol"]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="Spacer" type="Control" parent="Center/Panel/Margin/HBox/RightCol"]
+layout_mode = 2
+size_flags_vertical = 3
+
+[node name="CreateButton" type="Button" parent="Center/Panel/Margin/HBox/RightCol"]
+custom_minimum_size = Vector2(0, 40)
+layout_mode = 2
+text = "Entrar na Floresta (Spawn)"
+
+[node name="StatusLabel" type="Label" parent="Center/Panel/Margin/HBox/RightCol"]
+custom_minimum_size = Vector2(0, 20)
+layout_mode = 2
+theme_override_font_sizes/font_size = 12
+horizontal_alignment = 1

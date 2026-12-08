@@ -1,0 +1,282 @@
+extends Node2D
+
+const MAP_COLS := 30 # 30 * 32 = 960 px
+const MAP_ROWS := 22 # 22 * 32 = 704 px
+const TILE_SIZE := 32
+const SPAWN_CENTER := Vector2(480, 360)
+
+const PLAYER_SCENE := preload("res://scenes/Player.tscn")
+const REMOTE_PLAYER_SCENE := preload("res://scenes/RemotePlayer.tscn")
+
+@onready var ground_layer: Node2D = $GroundLayer
+@onready var ysort_layer: Node2D = $YSortLayer
+@onready var chat_ui: PanelContainer = $UI/ChatUI
+@onready var hud_name_label: Label = $UI/TopBar/Margin/HBox/PlayerNameLabel
+@onready var hud_status_label: Label = $UI/TopBar/Margin/HBox/ConnectionLabel
+@onready var logout_button: Button = $UI/TopBar/Margin/HBox/LogoutButton
+
+var _local_player: CharacterBody2D = null
+var _remote_players: Dictionary = {} # user_id -> Node2D
+
+func _ready() -> void:
+	_build_forest_map()
+	_spawn_local_player(GameState.character)
+
+	chat_ui.chat_focus_changed.connect(func(focused: bool):
+		if _local_player != null:
+			_local_player.input_locked = focused
+	)
+	logout_button.pressed.connect(_on_logout)
+
+	NetworkManager.ws_connected.connect(_on_ws_connected)
+	NetworkManager.ws_disconnected.connect(_on_ws_disconnected)
+	NetworkManager.world_welcome.connect(_on_world_welcome)
+	NetworkManager.player_joined.connect(_on_player_joined)
+	NetworkManager.player_moved.connect(_on_player_moved)
+	NetworkManager.player_left.connect(_on_player_left)
+	NetworkManager.chat_received.connect(_on_chat_received)
+
+	hud_name_label.text = "Personagem: %s" % str(GameState.character.get("name", "Aventureiro"))
+	hud_status_label.text = "Conectando..."
+	chat_ui.add_system_message("Voce apareceu na Area de Spawn da Floresta Serena.")
+	NetworkManager.connect_world()
+
+func _exit_tree() -> void:
+	NetworkManager.disconnect_world()
+	if NetworkManager.ws_connected.is_connected(_on_ws_connected):
+		NetworkManager.ws_connected.disconnect(_on_ws_connected)
+	if NetworkManager.ws_disconnected.is_connected(_on_ws_disconnected):
+		NetworkManager.ws_disconnected.disconnect(_on_ws_disconnected)
+	if NetworkManager.world_welcome.is_connected(_on_world_welcome):
+		NetworkManager.world_welcome.disconnect(_on_world_welcome)
+	if NetworkManager.player_joined.is_connected(_on_player_joined):
+		NetworkManager.player_joined.disconnect(_on_player_joined)
+	if NetworkManager.player_moved.is_connected(_on_player_moved):
+		NetworkManager.player_moved.disconnect(_on_player_moved)
+	if NetworkManager.player_left.is_connected(_on_player_left):
+		NetworkManager.player_left.disconnect(_on_player_left)
+	if NetworkManager.chat_received.is_connected(_on_chat_received):
+		NetworkManager.chat_received.disconnect(_on_chat_received)
+
+func _build_forest_map() -> void:
+	var tex_grass: Texture2D = GameState.load_sprite("tile_grass.png")
+	var tex_flowers: Texture2D = GameState.load_sprite("tile_grass_flowers.png")
+	var tex_path: Texture2D = GameState.load_sprite("tile_path.png")
+	var tex_water: Texture2D = GameState.load_sprite("tile_water.png")
+	var tex_cliff: Texture2D = GameState.load_sprite("cliff_wall.png")
+	var tex_spawn: Texture2D = GameState.load_sprite("spawn_circle.png")
+
+	# 1. Chao leve (grama, flores, trilha arenosa e pequeno lago oeste)
+	for row in range(MAP_ROWS):
+		for col in range(MAP_COLS):
+			var sp := Sprite2D.new()
+			sp.centered = false
+			sp.position = Vector2(col * TILE_SIZE, row * TILE_SIZE)
+			sp.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+
+			var is_pond := (col >= 2 and col <= 6 and row >= 11 and row <= 15) and not (col == 2 and row == 11) and not (col == 6 and row == 15)
+			var is_path := (
+				(row >= 10 and row <= 12 and col >= 8 and col <= 22)
+				or (col >= 14 and col <= 16 and row >= 5 and row <= 18)
+				or (row >= 15 and row <= 16 and col >= 11 and col <= 24)
+			)
+
+			if is_pond:
+				sp.texture = tex_water
+			elif is_path:
+				sp.texture = tex_path
+			elif ((col * 7 + row * 13) % 9) == 0:
+				sp.texture = tex_flowers
+			else:
+				sp.texture = tex_grass
+
+			ground_layer.add_child(sp)
+
+	# 2. Paredao rochoso ao norte (inspirado na referencia visual)
+	for x in range(0, MAP_COLS * TILE_SIZE, 64):
+		var cliff := Sprite2D.new()
+		cliff.texture = tex_cliff
+		cliff.centered = false
+		cliff.position = Vector2(x, 24)
+		cliff.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		ground_layer.add_child(cliff)
+
+	# Colisao da borda norte e do lago
+	_add_blocker(Rect2(0, 0, MAP_COLS * TILE_SIZE, 94))
+	_add_blocker(Rect2(2 * TILE_SIZE, 11 * TILE_SIZE, 5 * TILE_SIZE, 5 * TILE_SIZE))
+
+	# 3. Area de Spawn central (clareira acolhedora)
+	var spawn_pad := Sprite2D.new()
+	spawn_pad.texture = tex_spawn
+	spawn_pad.position = SPAWN_CENTER
+	spawn_pad.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	ground_layer.add_child(spawn_pad)
+
+	var spawn_tag := Label.new()
+	spawn_tag.text = "AREA DE SPAWN"
+	spawn_tag.position = SPAWN_CENTER + Vector2(-46, 36)
+	spawn_tag.add_theme_font_size_override("font_size", 9)
+	spawn_tag.add_theme_color_override("font_color", Color(0.95, 0.94, 0.78, 0.85))
+	spawn_tag.add_theme_color_override("font_outline_color", Color(0.12, 0.14, 0.10, 0.9))
+	spawn_tag.add_theme_constant_override("outline_size", 2)
+	ground_layer.add_child(spawn_tag)
+
+	# 4. Arvores, arbustos com frutinhas vermelhas, pedras e lanternas (com Y-Sort!)
+	var oak_positions := [
+		Vector2(95, 165), Vector2(215, 155), Vector2(340, 145), Vector2(620, 148),
+		Vector2(760, 160), Vector2(870, 180), Vector2(115, 295), Vector2(265, 255),
+		Vector2(705, 275), Vector2(845, 315), Vector2(835, 470), Vector2(735, 595),
+		Vector2(285, 575), Vector2(130, 605), Vector2(585, 610),
+	]
+	for p in oak_positions:
+		_add_prop("tree_birch_oak.png", p, Vector2(0, -30), Vector2(24, 14), Vector2(0, -4))
+
+	var pine_positions := [
+		Vector2(160, 210), Vector2(795, 225), Vector2(885, 410),
+		Vector2(880, 560), Vector2(75, 540), Vector2(360, 625), Vector2(665, 630),
+	]
+	for p in pine_positions:
+		_add_prop("tree_pine.png", p, Vector2(0, -28), Vector2(18, 12), Vector2(0, -3))
+
+	var bush_positions := [
+		Vector2(375, 285), Vector2(585, 290), Vector2(335, 420), Vector2(640, 425),
+		Vector2(245, 465), Vector2(545, 215), Vector2(695, 345), Vector2(400, 520),
+	]
+	for p in bush_positions:
+		_add_prop("bush_berries.png", p, Vector2(0, -10), Vector2(20, 10), Vector2(0, -3))
+
+	var rock_positions := [
+		Vector2(240, 330), Vector2(265, 495), Vector2(640, 215), Vector2(765, 415), Vector2(350, 200),
+	]
+	for p in rock_positions:
+		_add_prop("rock_moss.png", p, Vector2(0, -9), Vector2(24, 12), Vector2(0, -3))
+
+	# Lanternas ao redor da area de spawn para clima aconchegante
+	for p in [Vector2(416, 326), Vector2(544, 326), Vector2(480, 228)]:
+		_add_prop("lantern.png", p, Vector2(0, -20), Vector2(10, 8), Vector2(0, -2))
+
+	# Placa de madeira ao lado do spawn
+	_add_prop("signpost.png", Vector2(548, 392), Vector2(0, -13), Vector2(12, 8), Vector2(0, -2))
+
+func _add_prop(tex_name: String, pos: Vector2, sprite_offset: Vector2, col_size: Vector2, col_offset: Vector2) -> void:
+	var body := StaticBody2D.new()
+	body.position = pos
+
+	var sp := Sprite2D.new()
+	sp.texture = GameState.load_sprite(tex_name)
+	sp.offset = sprite_offset
+	sp.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	body.add_child(sp)
+
+	if col_size.x > 0 and col_size.y > 0:
+		var cs := CollisionShape2D.new()
+		var rect := RectangleShape2D.new()
+		rect.size = col_size
+		cs.shape = rect
+		cs.position = col_offset
+		body.add_child(cs)
+
+	ysort_layer.add_child(body)
+
+func _add_blocker(rect_area: Rect2) -> void:
+	var body := StaticBody2D.new()
+	body.position = rect_area.position + rect_area.size * 0.5
+	var cs := CollisionShape2D.new()
+	var rect := RectangleShape2D.new()
+	rect.size = rect_area.size
+	cs.shape = rect
+	body.add_child(cs)
+	ground_layer.add_child(body)
+
+func _spawn_local_player(data: Dictionary) -> void:
+	if _local_player != null:
+		_local_player.queue_free()
+	_local_player = PLAYER_SCENE.instantiate()
+	ysort_layer.add_child(_local_player)
+	var spawn_data := data.duplicate()
+	if not spawn_data.has("x") and not spawn_data.has("pos_x"):
+		spawn_data["x"] = SPAWN_CENTER.x
+		spawn_data["y"] = SPAWN_CENTER.y
+	_local_player.setup(spawn_data)
+
+func _spawn_or_update_remote(player_data: Dictionary) -> void:
+	var uid := str(player_data.get("user_id", ""))
+	if uid.is_empty() or uid == str(GameState.user.get("id", "")):
+		return
+
+	if _remote_players.has(uid):
+		_remote_players[uid].queue_free()
+
+	var remote := REMOTE_PLAYER_SCENE.instantiate()
+	ysort_layer.add_child(remote)
+	remote.setup(player_data)
+	_remote_players[uid] = remote
+
+func _on_ws_connected() -> void:
+	hud_status_label.text = "Online (Supabase)" if Config.is_supabase_mode() else "Online (Local)"
+	hud_status_label.add_theme_color_override("font_color", Color(0.62, 0.94, 0.62))
+
+func _on_ws_disconnected() -> void:
+	hud_status_label.text = "Desconectado"
+	hud_status_label.add_theme_color_override("font_color", Color(1.0, 0.60, 0.50))
+	chat_ui.add_system_message("Conexao com o servidor perdida.")
+
+func _on_world_welcome(self_data: Dictionary, players: Array, chat_history: Array, online_count: int) -> void:
+	if _local_player != null and not self_data.is_empty():
+		_local_player.setup(self_data)
+		hud_name_label.text = "Personagem: %s" % str(self_data.get("name", ""))
+
+	for uid in _remote_players.keys():
+		_remote_players[uid].queue_free()
+	_remote_players.clear()
+
+	for p in players:
+		if typeof(p) == TYPE_DICTIONARY:
+			_spawn_or_update_remote(p)
+
+	chat_ui.set_online_count(online_count)
+	chat_ui.clear_messages()
+	chat_ui.add_system_message("Bem-vindo a Floresta Serena! Use WASD/Setas para andar e Enter para falar no Chat Global.")
+	var my_uid := str(GameState.user.get("id", ""))
+	for m in chat_history:
+		if typeof(m) == TYPE_DICTIONARY:
+			chat_ui.add_chat_message(
+				str(m.get("character_name", "???")),
+				str(m.get("message", "")),
+				str(m.get("user_id", "")) == my_uid
+			)
+
+func _on_player_joined(player_data: Dictionary, online_count: int) -> void:
+	_spawn_or_update_remote(player_data)
+	chat_ui.set_online_count(online_count)
+	var pname := str(player_data.get("name", "Alguem"))
+	chat_ui.add_system_message("%s entrou na floresta." % pname)
+
+func _on_player_moved(user_id: String, x: float, y: float, dir: String, moving: bool) -> void:
+	if _remote_players.has(user_id):
+		_remote_players[user_id].apply_network_move(x, y, dir, moving)
+
+func _on_player_left(user_id: String, character_name: String, online_count: int) -> void:
+	if _remote_players.has(user_id):
+		_remote_players[user_id].queue_free()
+		_remote_players.erase(user_id)
+	chat_ui.set_online_count(online_count)
+	if not character_name.is_empty():
+		chat_ui.add_system_message("%s saiu da floresta." % character_name)
+
+func _on_chat_received(msg: Dictionary) -> void:
+	var uid := str(msg.get("user_id", ""))
+	var author := str(msg.get("character_name", "???"))
+	var text := str(msg.get("message", ""))
+	var is_self := uid == str(GameState.user.get("id", ""))
+	chat_ui.add_chat_message(author, text, is_self)
+
+	if is_self and _local_player != null:
+		_local_player.show_bubble(text)
+	elif _remote_players.has(uid):
+		_remote_players[uid].show_bubble(text)
+
+func _on_logout() -> void:
+	NetworkManager.disconnect_world()
+	GameState.clear_session()
+	get_tree().change_scene_to_file("res://scenes/AuthScreen.tscn")

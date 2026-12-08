@@ -1,0 +1,13 @@
+{
+  "name": "floresta-online",
+  "version": "1.0.0",
+  "description": "Servidor multiplayer local (SQLite) e pronto para Supabase do jogo Floresta Online (Godot 4 Web/Vercel)",
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "node --watch server/index.js",
+    "assets": "python tools/generate_assets.py"
+  },
+  "engines": {
+    "node": ">=22.5.0"
+  }
+}

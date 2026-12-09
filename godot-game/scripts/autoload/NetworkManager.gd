@@ -478,7 +478,9 @@ func _on_sb_auth_response(result: int, code: int, data: Dictionary) -> void:
 
 func _on_sb_create_character_response(result: int, code: int, data: Dictionary) -> void:
 	if result != HTTPRequest.RESULT_SUCCESS or code < 200 or code >= 300 or not bool(data.get("ok", false)):
-		var msg := str(data.get("error", data.get("message", "Erro ao criar personagem no Supabase.")))
+		var msg := str(data.get("error", data.get("message", "")))
+		if msg.is_empty():
+			msg = "Erro ao criar personagem no Supabase (result=%d, http=%d)." % [result, code]
 		character_create_failed.emit(msg)
 		return
 	var ch = data.get("character", {})

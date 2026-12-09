@@ -297,10 +297,10 @@ func _build_mobile_dpad() -> void:
 	ui_layer.add_child(pad)
 
 	var dirs := [
-		{"label": "▲", "pos": Vector2(50, 0), "vec": Vector2(0, -1)},
-		{"label": "▼", "pos": Vector2(50, 96), "vec": Vector2(0, 1)},
-		{"label": "◀", "pos": Vector2(0, 48), "vec": Vector2(-1, 0)},
-		{"label": "▶", "pos": Vector2(100, 48), "vec": Vector2(1, 0)},
+		{"label": "^", "pos": Vector2(50, 0), "vec": Vector2(0, -1)},
+		{"label": "v", "pos": Vector2(50, 96), "vec": Vector2(0, 1)},
+		{"label": "<", "pos": Vector2(0, 48), "vec": Vector2(-1, 0)},
+		{"label": ">", "pos": Vector2(100, 48), "vec": Vector2(1, 0)},
 	]
 
 	for d in dirs:

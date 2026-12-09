@@ -3,13 +3,13 @@ extends Node
 # Modo de conexao:
 # - "supabase": conecta direto ao Supabase (Postgres RPC + Realtime WebSocket) - ideal para Vercel/navegador!
 # - "local": conecta ao servidor Node + SQLite local em http://127.0.0.1:3001
-var mode: String = "local"
+var mode: String = "supabase"
 
 var api_base_url: String = "http://127.0.0.1:3001"
 var ws_base_url: String = "ws://127.0.0.1:3001"
 
 var supabase_url: String = "https://pcreesxwkfvknsgkmnju.supabase.co"
-var supabase_anon_key: String = ""
+var supabase_anon_key: String = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBjcmVlc3h3a2Z2a25zZ2ttbmp1Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY3NjYzODMsImV4cCI6MjExMjM0MjM4M30.2wLR4KM_ljUyD1DgLfQ49IXkox-qql6HKmffxzKqFkg"
 
 func _ready() -> void:
 	_detect_runtime_config()

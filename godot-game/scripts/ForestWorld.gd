@@ -10,6 +10,7 @@ const REMOTE_PLAYER_SCENE := preload("res://scenes/RemotePlayer.tscn")
 
 @onready var ground_layer: Node2D = $GroundLayer
 @onready var ysort_layer: Node2D = $YSortLayer
+@onready var ui_layer: CanvasLayer = $UI
 @onready var chat_ui: PanelContainer = $UI/ChatUI
 @onready var hud_name_label: Label = $UI/TopBar/Margin/HBox/PlayerNameLabel
 @onready var hud_status_label: Label = $UI/TopBar/Margin/HBox/ConnectionLabel
@@ -21,6 +22,7 @@ var _remote_players: Dictionary = {} # user_id -> Node2D
 func _ready() -> void:
 	_build_forest_map()
 	_spawn_local_player(GameState.character)
+	_build_mobile_dpad()
 
 	chat_ui.chat_focus_changed.connect(func(focused: bool):
 		if _local_player != null:
@@ -247,10 +249,13 @@ func _on_world_welcome(self_data: Dictionary, players: Array, chat_history: Arra
 			)
 
 func _on_player_joined(player_data: Dictionary, online_count: int) -> void:
+	var uid := str(player_data.get("user_id", ""))
+	var already_here := _remote_players.has(uid)
 	_spawn_or_update_remote(player_data)
 	chat_ui.set_online_count(online_count)
 	var pname := str(player_data.get("name", "Alguem"))
-	chat_ui.add_system_message("%s entrou na floresta." % pname)
+	if not already_here and not pname.is_empty():
+		chat_ui.add_system_message("%s entrou na floresta." % pname)
 
 func _on_player_moved(user_id: String, x: float, y: float, dir: String, moving: bool) -> void:
 	if _remote_players.has(user_id):
@@ -280,3 +285,48 @@ func _on_logout() -> void:
 	NetworkManager.disconnect_world()
 	GameState.clear_session()
 	get_tree().change_scene_to_file("res://scenes/AuthScreen.tscn")
+
+func _build_mobile_dpad() -> void:
+	var pad := Control.new()
+	pad.name = "MobileDPad"
+	pad.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	pad.offset_left = -164
+	pad.offset_top = -164
+	pad.offset_right = -16
+	pad.offset_bottom = -16
+	ui_layer.add_child(pad)
+
+	var dirs := [
+		{"label": "▲", "pos": Vector2(50, 0), "vec": Vector2(0, -1)},
+		{"label": "▼", "pos": Vector2(50, 96), "vec": Vector2(0, 1)},
+		{"label": "◀", "pos": Vector2(0, 48), "vec": Vector2(-1, 0)},
+		{"label": "▶", "pos": Vector2(100, 48), "vec": Vector2(1, 0)},
+	]
+
+	for d in dirs:
+		var btn := Button.new()
+		btn.text = d["label"]
+		btn.position = d["pos"]
+		btn.size = Vector2(46, 46)
+		btn.focus_mode = Control.FOCUS_NONE
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color(0.10, 0.14, 0.11, 0.62)
+		sb.border_color = Color(0.76, 0.66, 0.44, 0.72)
+		sb.set_border_width_all(1)
+		sb.set_corner_radius_all(10)
+		var sb_p := sb.duplicate()
+		sb_p.bg_color = Color(0.28, 0.44, 0.25, 0.85)
+		btn.add_theme_stylebox_override("normal", sb)
+		btn.add_theme_stylebox_override("hover", sb)
+		btn.add_theme_stylebox_override("pressed", sb_p)
+		btn.add_theme_font_size_override("font_size", 18)
+		var vec: Vector2 = d["vec"]
+		btn.button_down.connect(func():
+			if _local_player != null:
+				_local_player.set_dpad_dir(vec)
+		)
+		btn.button_up.connect(func():
+			if _local_player != null:
+				_local_player.set_dpad_dir(Vector2.ZERO)
+		)
+		pad.add_child(btn)

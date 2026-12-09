@@ -419,6 +419,7 @@ func _handle_local_ws_packet(raw: String) -> void:
 
 func _sb_rpc(fn_name: String, params: Dictionary, callback: Callable) -> void:
 	var http := HTTPRequest.new()
+	http.accept_gzip = false # Evita dupla descompressao gzip no navegador (Supabase/Cloudflare)
 	add_child(http)
 	var headers := PackedStringArray([
 		"Content-Type: application/json",
@@ -441,6 +442,7 @@ func _sb_rpc(fn_name: String, params: Dictionary, callback: Callable) -> void:
 
 func _post_local_json(path: String, payload: Dictionary, use_auth: bool, callback: Callable) -> void:
 	var http := HTTPRequest.new()
+	http.accept_gzip = false
 	add_child(http)
 	var headers := PackedStringArray(["Content-Type: application/json"])
 	if use_auth and not GameState.token.is_empty():
@@ -465,7 +467,7 @@ func _on_sb_auth_response(result: int, code: int, data: Dictionary) -> void:
 	if result != HTTPRequest.RESULT_SUCCESS or code < 200 or code >= 300 or not bool(data.get("ok", false)):
 		var msg := str(data.get("error", data.get("message", "")))
 		if msg.is_empty():
-			msg = "Falha no Supabase (verifique se executou supabase/schema.sql e configurou a Anon Key)."
+			msg = "Falha no Supabase (result=%d, http=%d)." % [result, code]
 		auth_failed.emit(msg)
 		return
 	GameState.token = str(data.get("token", ""))

@@ -12,8 +12,8 @@ const VALID_HAIR_STYLES = new Set(['spiky', 'long', 'ponytail', 'bob', 'bandana'
 const VALID_OUTFIT_STYLES = new Set(['adventurer', 'knight', 'mage', 'ranger']);
 const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 
-// Limites do mapa da floresta (960 x 720 px)
-const MAP_BOUNDS = { minX: 56, maxX: 904, minY: 112, maxY: 668 };
+// Limites do mapa da floresta Tycoon (1440 x 1024 px)
+const MAP_BOUNDS = { minX: 32, maxX: 1408, minY: 92, maxY: 988 };
 
 // Estado em memoria dos jogadores conectados no mapa
 const onlinePlayers = new Map(); // userId -> { ws, state }
@@ -453,6 +453,11 @@ server.on('upgrade', (req, socket, head) => {
         },
         currentUserId
       );
+      return;
+    }
+
+    if (msg.type === 'relay' && msg.event && msg.payload) {
+      broadcast({ type: 'relay', event: msg.event, payload: msg.payload }, currentUserId);
       return;
     }
 

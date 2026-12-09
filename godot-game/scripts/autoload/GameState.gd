@@ -5,6 +5,77 @@ var user: Dictionary = {}
 var character: Dictionary = {}
 var _sprite_cache: Dictionary = {}
 
+# Estado Tycoon + PvP do jogador local
+var gold: int = 30
+var owned_weapons: Array = []
+var equipped_weapon: String = ""
+var claimed_plot_id: int = -1
+var hp: int = 100
+var max_hp: int = 100
+var kills: int = 0
+
+const WEAPONS: Dictionary = {
+	"knife": {
+		"id": "knife",
+		"name": "Faca",
+		"price": 60,
+		"damage": 25,
+		"range": 46.0,
+		"cooldown": 0.34,
+		"knockback": 24.0,
+		"ranged": false,
+		"icon": "weapon_knife.png",
+	},
+	"sword": {
+		"id": "sword",
+		"name": "Espada",
+		"price": 180,
+		"damage": 40,
+		"range": 58.0,
+		"cooldown": 0.46,
+		"knockback": 36.0,
+		"ranged": false,
+		"icon": "weapon_sword.png",
+	},
+	"axe": {
+		"id": "axe",
+		"name": "Machado",
+		"price": 320,
+		"damage": 62,
+		"range": 62.0,
+		"cooldown": 0.68,
+		"knockback": 54.0,
+		"ranged": false,
+		"icon": "weapon_axe.png",
+	},
+	"staff": {
+		"id": "staff",
+		"name": "Cajado",
+		"price": 460,
+		"damage": 38,
+		"range": 180.0,
+		"cooldown": 0.58,
+		"knockback": 28.0,
+		"ranged": true,
+		"icon": "weapon_staff.png",
+	},
+}
+
+func reset_tycoon_runtime() -> void:
+	gold = 30
+	owned_weapons = []
+	equipped_weapon = ""
+	claimed_plot_id = -1
+	hp = max_hp
+	kills = 0
+
+func add_weapon(weapon_id: String) -> void:
+	if not WEAPONS.has(weapon_id):
+		return
+	if not owned_weapons.has(weapon_id):
+		owned_weapons.append(weapon_id)
+	equipped_weapon = weapon_id
+
 func load_sprite(file_name: String) -> Texture2D:
 	if _sprite_cache.has(file_name):
 		return _sprite_cache[file_name]
@@ -72,6 +143,7 @@ func clear_session() -> void:
 	token = ""
 	user = {}
 	character = {}
+	reset_tycoon_runtime()
 
 func has_character() -> bool:
 	return not character.is_empty() and character.has("name")

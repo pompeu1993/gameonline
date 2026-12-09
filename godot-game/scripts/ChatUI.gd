@@ -40,8 +40,8 @@ func _unhandled_input(event: InputEvent) -> void:
 func configure_for_viewport(vp: Vector2, is_mobile: bool) -> void:
 	var portrait := vp.y > vp.x
 	if portrait:
-		_expanded_width = clampf(vp.x - 168.0, 235.0, 320.0)
-		_expanded_height = 175.0
+		_expanded_width = clampf(vp.x - 234.0, 220.0, 298.0)
+		_expanded_height = 162.0
 	elif is_mobile:
 		_expanded_width = clampf(vp.x * 0.42, 260.0, 340.0)
 		_expanded_height = 160.0

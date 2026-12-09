@@ -685,10 +685,195 @@ def generate_environment():
     sign.save("signpost.png")
 
 
+def generate_tycoon_and_weapons():
+    # 1. Piso de pedra da base (muda o layout da area ao reivindicar!)
+    fl = Canvas(32, 32)
+    for y in range(32):
+        for x in range(32):
+            v = hash2d(x, y, 71)
+            c = (158, 154, 144, 255)
+            if v > 0.8:
+                c = (176, 172, 162, 255)
+            elif v < 0.2:
+                c = (138, 134, 126, 255)
+            fl.set(x, y, c)
+    # Juntas de lajotas
+    for i in range(32):
+        fl.set(i, 0, (112, 108, 100, 255))
+        fl.set(i, 16, (112, 108, 100, 255))
+        fl.set(0 if i < 16 else 16, i, (112, 108, 100, 255))
+    fl.save("tycoon_floor_stone.png")
+
+    # 2. Piso de madeira polida para novos comodos (Sala de Armas / Oficina / Quarto)
+    wd = Canvas(32, 32)
+    for y in range(32):
+        plank = (y // 8) % 2
+        for x in range(32):
+            v = hash2d(x, y, 91)
+            base = (152, 104, 66, 255) if plank == 0 else (140, 94, 58, 255)
+            if v > 0.82:
+                base = (172, 122, 78, 255)
+            elif v < 0.16:
+                base = (122, 80, 48, 255)
+            wd.set(x, y, base)
+        if y % 8 == 0:
+            for x in range(32):
+                wd.set(x, y, (94, 60, 36, 255))
+    wd.save("tycoon_floor_room.png")
+
+    # 3. Esteira animada (4 frames horizontais em spritesheet 128x24 -> 32x24 por frame)
+    conv = Canvas(128, 24)
+    for f in range(4):
+        ox = f * 32
+        conv.rect(ox, 2, 32, 20, (62, 66, 74, 255))
+        conv.rect(ox, 2, 32, 2, (116, 122, 132, 255))
+        conv.rect(ox, 20, 32, 2, (42, 46, 52, 255))
+        conv.rect(ox, 4, 32, 16, (76, 82, 92, 255))
+        # Setas amarelas deslizando na esteira
+        shift = f * 4
+        for base_x in range(-8, 36, 16):
+            cx = base_x + shift
+            for dy in range(-5, 6):
+                px = cx + (5 - abs(dy))
+                if 0 <= px < 32:
+                    conv.set(ox + px, 12 + dy, (236, 198, 78, 255))
+                if 0 <= px - 1 < 32:
+                    conv.set(ox + px - 1, 12 + dy, (192, 154, 52, 255))
+    conv.save("tycoon_conveyor.png")
+
+    # 4. Dropper / Maquina de Producao (32x32)
+    dr = Canvas(32, 32)
+    dr.ellipse(16, 28, 13, 4, (22, 26, 20, 95))
+    dr.rect(4, 10, 24, 18, (96, 106, 118, 255))
+    dr.rect(5, 11, 22, 6, (132, 144, 158, 255))
+    dr.rect(8, 4, 16, 8, (158, 116, 68, 255))
+    dr.rect(10, 5, 12, 3, (204, 158, 98, 255))
+    # Bocal de saida
+    dr.rect(24, 15, 6, 8, (58, 64, 72, 255))
+    dr.rect(10, 18, 10, 6, (44, 50, 58, 255))
+    dr.rect(12, 20, 6, 2, (98, 232, 128, 255))  # LED verde ligado
+    dr.add_outline((34, 28, 26, 255))
+    dr.save("tycoon_dropper.png")
+
+    # 5. Upgrader (Arco Dourado de Melhoria sobre a esteira - 28x36)
+    up = Canvas(28, 36)
+    up.rect(3, 8, 5, 24, (196, 152, 54, 255))
+    up.rect(20, 8, 5, 24, (196, 152, 54, 255))
+    up.rect(3, 4, 22, 7, (234, 194, 82, 255))
+    up.rect(9, 10, 10, 18, (110, 228, 255, 115))  # feixe magico azul
+    up.rect(12, 2, 4, 4, (124, 242, 255, 255))
+    up.add_outline((42, 30, 20, 255))
+    up.save("tycoon_upgrader.png")
+
+    # 6. Coletor de Ouro / Bau (32x32)
+    co = Canvas(32, 32)
+    co.ellipse(16, 28, 13, 4, (22, 26, 20, 95))
+    co.rect(5, 12, 22, 15, (146, 92, 48, 255))
+    co.rect(6, 13, 20, 4, (186, 126, 68, 255))
+    co.rect(5, 16, 22, 2, (236, 196, 74, 255))
+    co.rect(13, 15, 6, 5, (248, 214, 96, 255))
+    co.rect(8, 8, 16, 5, (246, 204, 68, 255))  # moedas brilhando no topo
+    co.rect(10, 7, 4, 3, (255, 242, 164, 255))
+    co.rect(17, 7, 5, 3, (255, 242, 164, 255))
+    co.add_outline((42, 28, 22, 255))
+    co.save("tycoon_collector.png")
+
+    # 7. Parede da base (32x28)
+    wl = Canvas(32, 28)
+    wl.rect(0, 6, 32, 20, (122, 116, 108, 255))
+    wl.rect(0, 4, 32, 6, (164, 158, 146, 255))
+    wl.rect(0, 14, 32, 2, (86, 80, 74, 255))
+    wl.rect(14, 6, 2, 10, (86, 80, 74, 255))
+    wl.rect(4, 16, 2, 10, (86, 80, 74, 255))
+    wl.rect(24, 16, 2, 10, (86, 80, 74, 255))
+    wl.add_outline((38, 30, 26, 255))
+    wl.save("tycoon_wall.png")
+
+    # 8. Cama / Ponto de Renascimento na Base (32x32)
+    bd = Canvas(32, 32)
+    bd.rect(5, 7, 22, 20, (132, 84, 52, 255))
+    bd.rect(7, 9, 18, 6, (244, 240, 226, 255))  # travesseiro
+    bd.rect(7, 15, 18, 10, (194, 58, 58, 255))  # cobertor vermelho aconchegante
+    bd.rect(7, 15, 18, 3, (226, 92, 82, 255))
+    bd.add_outline((42, 28, 22, 255))
+    bd.save("tycoon_bed.png")
+
+    # 9. Itens que deslizam na esteira (12x12)
+    it1 = Canvas(12, 12)
+    it1.rect(2, 3, 8, 6, (166, 112, 66, 255))
+    it1.rect(3, 4, 6, 2, (206, 152, 96, 255))
+    it1.add_outline((42, 28, 22, 255))
+    it1.save("tycoon_item_wood.png")
+
+    it2 = Canvas(12, 12)
+    it2.ellipse(6, 6, 4, 4, (78, 204, 246, 255))
+    it2.rect(4, 4, 2, 2, (214, 248, 255, 255))
+    it2.add_outline((28, 52, 72, 255))
+    it2.save("tycoon_item_crystal.png")
+
+    it3 = Canvas(12, 12)
+    it3.rect(2, 3, 8, 6, (244, 198, 58, 255))
+    it3.rect(3, 4, 6, 2, (255, 242, 152, 255))
+    it3.add_outline((84, 54, 18, 255))
+    it3.save("tycoon_item_gold.png")
+
+    # 10. Armas PvP (18x18 pixel art nitido para mao do personagem e icone!)
+    # Faca de Caca
+    kn = Canvas(18, 18)
+    for i in range(6):
+        kn.rect(8 + i, 9 - i, 2, 2, (226, 234, 244, 255))
+        kn.set(8 + i, 9 - i, (255, 255, 255, 255))
+    kn.rect(6, 10, 3, 2, (196, 152, 62, 255))  # guarda
+    kn.rect(4, 12, 3, 3, (118, 72, 46, 255))  # cabo
+    kn.add_outline((32, 24, 22, 255))
+    kn.save("weapon_knife.png")
+
+    # Espada de Ferro
+    sw = Canvas(18, 18)
+    for i in range(9):
+        sw.rect(7 + i, 10 - i, 2, 2, (212, 224, 238, 255))
+        sw.set(7 + i, 10 - i, (252, 254, 255, 255))
+    sw.rect(4, 9, 6, 2, (232, 188, 68, 255))
+    sw.rect(6, 11, 2, 4, (232, 188, 68, 255))
+    sw.rect(3, 12, 3, 3, (112, 68, 44, 255))
+    sw.add_outline((32, 24, 22, 255))
+    sw.save("weapon_sword.png")
+
+    # Machado da Floresta
+    ax = Canvas(18, 18)
+    for i in range(10):
+        ax.rect(4 + i, 13 - i, 2, 2, (132, 84, 52, 255))
+    ax.rect(9, 2, 6, 6, (186, 198, 212, 255))
+    ax.rect(12, 3, 3, 5, (236, 244, 252, 255))
+    ax.add_outline((32, 24, 22, 255))
+    ax.save("weapon_axe.png")
+
+    # Cajado Arcano
+    st = Canvas(18, 18)
+    for i in range(10):
+        st.rect(4 + i, 13 - i, 2, 2, (124, 78, 152, 255))
+    st.ellipse(13, 4, 3, 3, (96, 218, 255, 255))
+    st.rect(12, 3, 2, 2, (235, 252, 255, 255))
+    st.add_outline((34, 22, 48, 255))
+    st.save("weapon_staff.png")
+
+    # Efeito de corte (slash 24x24)
+    sl = Canvas(24, 24)
+    for deg in range(-55, 56, 4):
+        rad = math.radians(deg)
+        for r in (7, 8, 9, 10):
+            px = 10 + math.cos(rad) * r
+            py = 12 + math.sin(rad) * r
+            c = (255, 250, 224, 235) if r >= 9 else (255, 214, 112, 185)
+            sl.set(px, py, c)
+    sl.save("slash_fx.png")
+
+
 if __name__ == "__main__":
     os.makedirs(OUT_DIR, exist_ok=True)
     generate_characters()
     generate_environment()
+    generate_tycoon_and_weapons()
     files = sorted(os.listdir(OUT_DIR))
     total_kb = sum(os.path.getsize(os.path.join(OUT_DIR, f)) for f in files) / 1024.0
     print(f"Gerados {len(files)} sprites pixel-art em {OUT_DIR} ({total_kb:.1f} KB total!)")

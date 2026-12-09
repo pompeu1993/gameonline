@@ -13,6 +13,13 @@ signal player_joined(player_data: Dictionary, online_count: int)
 signal player_moved(user_id: String, x: float, y: float, vx: float, vy: float, dir: String, moving: bool, seq: int)
 signal player_left(user_id: String, character_name: String, online_count: int)
 signal chat_received(msg: Dictionary)
+signal sync_requested
+signal tycoon_plot_synced(plot_state: Dictionary)
+signal player_weapon_changed(user_id: String, weapon_id: String)
+signal player_attacked(user_id: String, weapon_id: String, dir: String, x: float, y: float)
+signal player_hit_received(from_uid: String, from_name: String, damage: int, weapon_id: String, knock: Vector2)
+signal player_hp_changed(user_id: String, new_hp: int)
+signal player_eliminated(killer_id: String, killer_name: String, victim_id: String, victim_name: String, weapon_id: String)
 
 const REALTIME_TOPIC := "realtime:forest_world"
 
@@ -270,24 +277,72 @@ func send_chat(message: String) -> void:
 			if not bool(data.get("ok", false)):
 				return
 			var msg_obj: Dictionary = data.get("message", {})
-			# Exibe instantaneamente para voce (0ms extra) e envia via Broadcast para os demais
 			chat_received.emit(msg_obj)
-			if _ws != null and _ws.get_ready_state() == WebSocketPeer.STATE_OPEN and _sb_joined:
-				_send_ws_json({
-					"topic": REALTIME_TOPIC,
-					"event": "broadcast",
-					"payload": {
-						"type": "broadcast",
-						"event": "chat",
-						"payload": msg_obj,
-					},
-					"ref": _next_ref(),
-				})
+			_broadcast_game_event("chat", msg_obj)
 		)
 	else:
 		if _ws == null or _ws.get_ready_state() != WebSocketPeer.STATE_OPEN:
 			return
 		_send_ws_json({"type": "chat", "message": clean})
+
+func send_tycoon_update(plot_state: Dictionary) -> void:
+	_broadcast_game_event("tycoon", plot_state)
+
+func send_weapon_equip(weapon_id: String) -> void:
+	_broadcast_game_event("equip", {"u": str(GameState.user.get("id", "")), "w": weapon_id})
+
+func send_attack(weapon_id: String, dir: String, pos: Vector2) -> void:
+	_broadcast_game_event("atk", {
+		"u": str(GameState.user.get("id", "")),
+		"w": weapon_id,
+		"d": _pack_dir(dir),
+		"x": roundf(pos.x),
+		"y": roundf(pos.y),
+	})
+
+func send_hit(target_uid: String, damage: int, weapon_id: String, knock: Vector2) -> void:
+	_broadcast_game_event("hit", {
+		"f": str(GameState.user.get("id", "")),
+		"fn": str(GameState.character.get("name", "Jogador")),
+		"t": target_uid,
+		"dmg": damage,
+		"w": weapon_id,
+		"kx": roundf(knock.x),
+		"ky": roundf(knock.y),
+	})
+
+func send_hp(new_hp: int) -> void:
+	_broadcast_game_event("hp", {"u": str(GameState.user.get("id", "")), "hp": new_hp})
+
+func send_kill(killer_id: String, killer_name: String, weapon_id: String) -> void:
+	var payload := {
+		"ki": killer_id,
+		"kn": killer_name,
+		"vi": str(GameState.user.get("id", "")),
+		"vn": str(GameState.character.get("name", "Jogador")),
+		"w": weapon_id,
+	}
+	_broadcast_game_event("kill", payload)
+	player_eliminated.emit(killer_id, killer_name, payload["vi"], payload["vn"], weapon_id)
+
+func _broadcast_game_event(ev_name: String, payload: Dictionary) -> void:
+	if _ws == null or _ws.get_ready_state() != WebSocketPeer.STATE_OPEN:
+		return
+	if Config.is_supabase_mode():
+		if not _sb_joined:
+			return
+		_send_ws_json({
+			"topic": REALTIME_TOPIC,
+			"event": "broadcast",
+			"payload": {
+				"type": "broadcast",
+				"event": ev_name,
+				"payload": payload,
+			},
+			"ref": _next_ref(),
+		})
+	else:
+		_send_ws_json({"type": "relay", "event": ev_name, "payload": payload})
 
 func _send_ws_json(data: Dictionary) -> void:
 	if _ws == null or _ws.get_ready_state() != WebSocketPeer.STATE_OPEN:
@@ -357,6 +412,8 @@ func _build_self_state() -> Dictionary:
 		"y": sy,
 		"dir": _sb_last_dir,
 		"moving": _sb_last_moving,
+		"weapon": GameState.equipped_weapon,
+		"hp": GameState.hp,
 	}
 
 func _sb_track_self() -> void:
@@ -487,6 +544,7 @@ func _handle_sb_packet(raw: String, latest_moves: Dictionary) -> void:
 						},
 						"ref": _next_ref(),
 					})
+					sync_requested.emit()
 			elif b_event == "sync_pos":
 				var uid := str(b_data.get("user_id", ""))
 				if uid.is_empty() or uid == my_uid:
@@ -495,9 +553,11 @@ func _handle_sb_packet(raw: String, latest_moves: Dictionary) -> void:
 				_sb_presence_players[uid] = b_data
 				if not existed:
 					player_joined.emit(b_data, _sb_presence_players.size())
+				player_weapon_changed.emit(uid, str(b_data.get("weapon", "")))
+				player_hp_changed.emit(uid, int(b_data.get("hp", 100)))
 				latest_moves[uid] = {
-					"x": float(b_data.get("x", 480.0)),
-					"y": float(b_data.get("y", 360.0)),
+					"x": float(b_data.get("x", 720.0)),
+					"y": float(b_data.get("y", 512.0)),
 					"vx": 0.0,
 					"vy": 0.0,
 					"dir": _unpack_dir(str(b_data.get("dir", "down"))),
@@ -508,6 +568,8 @@ func _handle_sb_packet(raw: String, latest_moves: Dictionary) -> void:
 				var uid := str(b_data.get("user_id", ""))
 				if uid != my_uid:
 					chat_received.emit(b_data)
+			else:
+				_dispatch_game_event(b_event, b_data, my_uid)
 
 func _extract_presence_meta(entry) -> Dictionary:
 	if typeof(entry) != TYPE_DICTIONARY:
@@ -562,6 +624,51 @@ func _handle_local_ws_packet(raw: String, latest_moves: Dictionary) -> void:
 			)
 		"chat_message":
 			chat_received.emit(parsed)
+		"relay":
+			var ev_name := str(parsed.get("event", ""))
+			var p = parsed.get("payload", {})
+			if typeof(p) == TYPE_DICTIONARY:
+				_dispatch_game_event(ev_name, p, str(GameState.user.get("id", "")))
+
+func _dispatch_game_event(ev_name: String, data: Dictionary, my_uid: String) -> void:
+	match ev_name:
+		"tycoon":
+			tycoon_plot_synced.emit(data)
+		"equip":
+			var uid := str(data.get("u", ""))
+			if not uid.is_empty() and uid != my_uid:
+				player_weapon_changed.emit(uid, str(data.get("w", "")))
+		"atk":
+			var uid := str(data.get("u", ""))
+			if not uid.is_empty() and uid != my_uid:
+				player_attacked.emit(
+					uid,
+					str(data.get("w", "")),
+					_unpack_dir(str(data.get("d", "d"))),
+					float(data.get("x", 0.0)),
+					float(data.get("y", 0.0))
+				)
+		"hit":
+			if str(data.get("t", "")) == my_uid:
+				player_hit_received.emit(
+					str(data.get("f", "")),
+					str(data.get("fn", "Alguem")),
+					int(data.get("dmg", 20)),
+					str(data.get("w", "knife")),
+					Vector2(float(data.get("kx", 0.0)), float(data.get("ky", 0.0)))
+				)
+		"hp":
+			var uid := str(data.get("u", ""))
+			if not uid.is_empty() and uid != my_uid:
+				player_hp_changed.emit(uid, int(data.get("hp", 100)))
+		"kill":
+			player_eliminated.emit(
+				str(data.get("ki", "")),
+				str(data.get("kn", "Alguem")),
+				str(data.get("vi", "")),
+				str(data.get("vn", "Alguem")),
+				str(data.get("w", "knife"))
+			)
 
 # ============================================================================
 # HTTP HELPERS

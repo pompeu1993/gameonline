@@ -33,5 +33,5 @@ module.exports = {
   SESSION_SECRET: process.env.SESSION_SECRET || 'floresta-online-dev-secret',
   SUPABASE_URL: (process.env.SUPABASE_URL || '').replace(/\/+$/, ''),
   SUPABASE_SERVICE_KEY: process.env.SUPABASE_SERVICE_KEY || '',
-  SPAWN_POINT: { x: 480, y: 360 },
+  SPAWN_POINT: { x: 720, y: 512 },
 };

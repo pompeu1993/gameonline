@@ -24,7 +24,6 @@ var _local_player: CharacterBody2D = null
 var _remote_players: Dictionary = {} # user_id -> Node2D
 var _joystick: Control = null
 var _is_connected: bool = false
-var _initial_chat_sized: bool = false
 
 func _ready() -> void:
 	_build_forest_map()
@@ -83,19 +82,12 @@ func _apply_responsive_world_ui() -> void:
 	hud_hint_label.visible = vp.x >= 760.0
 	hud_spacer.visible = not hud_hint_label.visible
 	chat_ui.configure_for_viewport(vp, MobileLayout.is_mobile)
-	if not _initial_chat_sized:
-		_initial_chat_sized = true
-		if MobileLayout.is_mobile and portrait:
-			chat_ui.set_collapsed(true)
 
-	# Em telas verticais mobile, amplia o campo de visao para ver bem o mapa da floresta
+	# Zoom inteligente que garante 100% floresta de ponta a ponta (zero faixas vazias no topo/fundo!)
 	if _local_player != null:
-		if portrait:
-			_local_player.set_camera_zoom(1.38)
-		elif MobileLayout.is_mobile:
-			_local_player.set_camera_zoom(1.65)
-		else:
-			_local_player.set_camera_zoom(1.85)
+		var min_zoom_fill := maxf(vp.y / 696.0, vp.x / 950.0)
+		var base_zoom := 1.72 if portrait else (1.65 if MobileLayout.is_mobile else 1.85)
+		_local_player.set_camera_zoom(maxf(base_zoom, min_zoom_fill))
 
 	# Posiciona joystick analogico confortavelmente no canto inferior direito
 	if _joystick != null:

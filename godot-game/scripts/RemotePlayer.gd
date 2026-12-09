@@ -2,10 +2,10 @@ extends Node2D
 
 # Netcode com Dead Reckoning + Compensacao de Latencia + Suavizacao Exponencial
 # Mantem 60 FPS fluidos nos outros jogadores mesmo em 4G/Wi-Fi com ping de 80-200ms!
-const SMOOTH_SPEED := 15.0
-const SNAP_DISTANCE := 150.0
-const MAX_EXTRAPOLATE_SEC := 0.32
-const STOP_TIMEOUT_SEC := 0.45
+const SMOOTH_SPEED := 10.5
+const SNAP_DISTANCE := 160.0
+const MAX_EXTRAPOLATE_SEC := 0.42
+const STOP_TIMEOUT_SEC := 0.55
 
 @onready var visual: Node2D = $Visual
 
@@ -46,8 +46,8 @@ func apply_network_move(x: float, y: float, vx: float, vy: float, dir: String, m
 	_vel = incoming_vel if moving else Vector2.ZERO
 	_time_since_pkt = 0.0
 
-	# Compensacao sutil de meio-RTT (limitada a 85ms para nunca gerar overshoot)
-	var lead_sec := clampf(float(NetworkManager.ping_ms) * 0.0005, 0.0, 0.085) if moving else 0.0
+	# Compensacao sutil de meio-RTT (funciona suave ate em conexoes 200ms+ Brasil -> US)
+	var lead_sec := clampf(float(NetworkManager.ping_ms) * 0.0004, 0.0, 0.095) if moving else 0.0
 	_auth_pos = incoming_pos + _vel * lead_sec
 	_auth_pos.x = clampf(_auth_pos.x, 56.0, 904.0)
 	_auth_pos.y = clampf(_auth_pos.y, 112.0, 668.0)

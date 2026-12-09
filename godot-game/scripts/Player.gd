@@ -1,7 +1,8 @@
 extends CharacterBody2D
 
 const MOVE_SPEED := 128.0
-const SYNC_HEARTBEAT := 0.085 # ~12 Hz enquanto anda reto + envio IMEDIATO ao mudar direcao/parar
+const SYNC_HEARTBEAT := 0.10 # 10 Hz fixo ao andar (evita throttling do Supabase Realtime!)
+const TURN_COOLDOWN := 0.065
 
 @onready var visual: Node2D = $Visual
 @onready var camera: Camera2D = $Camera2D
@@ -111,32 +112,36 @@ func _physics_process(delta: float) -> void:
 	global_position.x = clampf(global_position.x, 56.0, 904.0)
 	global_position.y = clampf(global_position.y, 112.0, 668.0)
 
-	# Velocidade real apos colisao (evita dead-reckoning atravessando arvores nos outros clientes!)
-	var actual_vel := (global_position - prev_pos) / maxf(delta, 0.001)
-	if actual_vel.length() < 4.0:
-		actual_vel = Vector2.ZERO
+	# Velocidade limpa sem ruido de frame (evita rajadas de 30+ pacotes/s que travam o ping!)
+	var moved_dist := global_position.distance_to(prev_pos)
+	var net_vel := velocity if (_is_moving and moved_dist > 0.25) else Vector2.ZERO
+	var actually_moving := _is_moving and moved_dist > 0.25
 
-	visual.set_motion(facing_dir, _is_moving and actual_vel.length() > 4.0)
+	visual.set_motion(facing_dir, actually_moving)
 
-	# Sincronia inteligente de baixa latencia:
-	# - Envia IMEDIATAMENTE quando comeca a andar, para, ou muda de direcao/velocidade
-	# - Enquanto anda em linha reta, envia correcao leve a ~12 Hz (~75 bytes)
+	# Sincronia de baixa latencia sem congestao:
+	# - Envia imediatamente ao parar ou comecar a andar
+	# - Em curvas, respeita cooldown de 65ms
+	# - Em linha reta, envia correcao leve a 10 Hz (~75 bytes/pacote)
 	_sync_timer += delta
-	var moved_enough := global_position.distance_squared_to(_last_sent_pos) > 2.25
-	var vel_changed := actual_vel.distance_to(_last_sent_vel) > 28.0
-	var state_changed := (_is_moving != _last_sent_moving) or (facing_dir != _last_sent_dir) or vel_changed
+	var moved_enough := global_position.distance_squared_to(_last_sent_pos) > 3.0
+	var vel_changed := net_vel.distance_to(_last_sent_vel) > 42.0
+	var dir_changed := facing_dir != _last_sent_dir
 	var should_send := false
-	if state_changed and _sync_timer >= 0.03:
+
+	if not actually_moving and _last_sent_moving:
 		should_send = true
-	elif not _is_moving and _last_sent_moving:
+	elif actually_moving and not _last_sent_moving:
 		should_send = true
-	elif _is_moving and moved_enough and _sync_timer >= SYNC_HEARTBEAT:
+	elif (dir_changed or vel_changed) and _sync_timer >= TURN_COOLDOWN:
+		should_send = true
+	elif actually_moving and moved_enough and _sync_timer >= SYNC_HEARTBEAT:
 		should_send = true
 
 	if should_send:
 		_sync_timer = 0.0
 		_last_sent_pos = global_position
-		_last_sent_vel = actual_vel
-		_last_sent_moving = _is_moving
+		_last_sent_vel = net_vel
+		_last_sent_moving = actually_moving
 		_last_sent_dir = facing_dir
-		NetworkManager.send_move(global_position, actual_vel, facing_dir, _is_moving and actual_vel.length() > 4.0)
+		NetworkManager.send_move(global_position, net_vel, facing_dir, actually_moving)

@@ -74,11 +74,10 @@ func _process(delta: float) -> void:
 				_ping_sent_msec = Time.get_ticks_msec()
 				_send_ws_json({"type": "ping"})
 
-		# Persiste posicao no Postgres sem competir com o trafego de movimento
-		if Config.is_supabase_mode() and _sb_pos_dirty:
+		# Persiste posicao no Postgres SOMENTE quando parado (zero trafego HTTP competindo ao andar!)
+		if Config.is_supabase_mode() and _sb_pos_dirty and not _sb_last_moving:
 			_sb_pos_save_timer += delta
-			var save_interval := 2.0 if not _sb_last_moving else 12.0
-			if _sb_pos_save_timer >= save_interval:
+			if _sb_pos_save_timer >= 2.5:
 				_sb_pos_save_timer = 0.0
 				_sb_pos_dirty = false
 				_sb_rpc("rpc_update_position", {
@@ -86,6 +85,8 @@ func _process(delta: float) -> void:
 					"p_x": _sb_last_pos.x,
 					"p_y": _sb_last_pos.y,
 				}, func(_r, _c, _d): pass)
+		else:
+			_sb_pos_save_timer = 0.0
 
 		# Drena todos os pacotes recebidos neste frame e coalesciona movimentos por jogador
 		# (evita acumulo/atraso de fila se o navegador mobile pausar por alguns ms)

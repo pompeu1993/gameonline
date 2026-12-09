@@ -2,6 +2,7 @@ extends Control
 
 var _is_register_mode: bool = true
 
+@onready var main_panel: PanelContainer = $Center/Panel
 @onready var decor_left: TextureRect = $DecorLeftTree
 @onready var decor_right: TextureRect = $DecorRightTree
 @onready var decor_bush: TextureRect = $DecorBush
@@ -33,7 +34,21 @@ func _ready() -> void:
 	NetworkManager.auth_failed.connect(_on_auth_failed)
 
 	_set_mode(true)
+	_update_responsive_layout()
+	get_viewport().size_changed.connect(_update_responsive_layout)
 	username_input.grab_focus()
+
+func _update_responsive_layout() -> void:
+	var vp := get_viewport_rect().size
+	if main_panel != null and vp.x > 0:
+		main_panel.custom_minimum_size.x = minf(410.0, maxf(290.0, vp.x - 28.0))
+	var hide_decor := vp.x < 640.0
+	if decor_left != null:
+		decor_left.visible = not hide_decor
+	if decor_right != null:
+		decor_right.visible = not hide_decor
+	if decor_bush != null:
+		decor_bush.visible = not hide_decor
 
 func _exit_tree() -> void:
 	if NetworkManager.auth_succeeded.is_connected(_on_auth_succeeded):

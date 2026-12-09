@@ -428,8 +428,11 @@ server.on('upgrade', (req, socket, head) => {
     if (msg.type === 'move') {
       const x = clamp(Number(msg.x) || entry.state.x, MAP_BOUNDS.minX, MAP_BOUNDS.maxX);
       const y = clamp(Number(msg.y) || entry.state.y, MAP_BOUNDS.minY, MAP_BOUNDS.maxY);
+      const vx = clamp(Number(msg.vx) || 0, -200, 200);
+      const vy = clamp(Number(msg.vy) || 0, -200, 200);
       const dir = ['down', 'up', 'left', 'right'].includes(msg.dir) ? msg.dir : entry.state.dir;
       const moving = Boolean(msg.moving);
+      const seq = Number(msg.seq) || 0;
 
       entry.state.x = x;
       entry.state.y = y;
@@ -442,8 +445,11 @@ server.on('upgrade', (req, socket, head) => {
           user_id: currentUserId,
           x,
           y,
+          vx,
+          vy,
           dir,
           moving,
+          seq,
         },
         currentUserId
       );

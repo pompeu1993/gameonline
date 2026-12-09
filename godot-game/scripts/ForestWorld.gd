@@ -7,38 +7,51 @@ const SPAWN_CENTER := Vector2(480, 360)
 
 const PLAYER_SCENE := preload("res://scenes/Player.tscn")
 const REMOTE_PLAYER_SCENE := preload("res://scenes/RemotePlayer.tscn")
+const JOYSTICK_SCRIPT := preload("res://scripts/VirtualJoystick.gd")
 
 @onready var ground_layer: Node2D = $GroundLayer
 @onready var ysort_layer: Node2D = $YSortLayer
 @onready var ui_layer: CanvasLayer = $UI
 @onready var chat_ui: PanelContainer = $UI/ChatUI
 @onready var hud_name_label: Label = $UI/TopBar/Margin/HBox/PlayerNameLabel
+@onready var hud_hint_label: Label = $UI/TopBar/Margin/HBox/HintLabel
+@onready var hud_spacer: Control = $UI/TopBar/Margin/HBox/Spacer
 @onready var hud_status_label: Label = $UI/TopBar/Margin/HBox/ConnectionLabel
+@onready var fullscreen_button: Button = $UI/TopBar/Margin/HBox/FullscreenButton
 @onready var logout_button: Button = $UI/TopBar/Margin/HBox/LogoutButton
 
 var _local_player: CharacterBody2D = null
 var _remote_players: Dictionary = {} # user_id -> Node2D
+var _joystick: Control = null
+var _is_connected: bool = false
+var _initial_chat_sized: bool = false
 
 func _ready() -> void:
 	_build_forest_map()
 	_spawn_local_player(GameState.character)
-	_build_mobile_dpad()
+	_build_virtual_joystick()
 
 	chat_ui.chat_focus_changed.connect(func(focused: bool):
 		if _local_player != null:
 			_local_player.input_locked = focused
 	)
+	fullscreen_button.pressed.connect(func(): MobileLayout.toggle_fullscreen())
 	logout_button.pressed.connect(_on_logout)
 
 	NetworkManager.ws_connected.connect(_on_ws_connected)
 	NetworkManager.ws_disconnected.connect(_on_ws_disconnected)
+	NetworkManager.ping_updated.connect(_on_ping_updated)
 	NetworkManager.world_welcome.connect(_on_world_welcome)
 	NetworkManager.player_joined.connect(_on_player_joined)
 	NetworkManager.player_moved.connect(_on_player_moved)
 	NetworkManager.player_left.connect(_on_player_left)
 	NetworkManager.chat_received.connect(_on_chat_received)
 
-	hud_name_label.text = "Personagem: %s" % str(GameState.character.get("name", "Aventureiro"))
+	get_viewport().size_changed.connect(_apply_responsive_world_ui)
+	MobileLayout.layout_changed.connect(func(_p, _m): _apply_responsive_world_ui())
+	call_deferred("_apply_responsive_world_ui")
+
+	hud_name_label.text = str(GameState.character.get("name", "Aventureiro"))
 	hud_status_label.text = "Conectando..."
 	chat_ui.add_system_message("Voce apareceu na Area de Spawn da Floresta Serena.")
 	NetworkManager.connect_world()
@@ -49,6 +62,8 @@ func _exit_tree() -> void:
 		NetworkManager.ws_connected.disconnect(_on_ws_connected)
 	if NetworkManager.ws_disconnected.is_connected(_on_ws_disconnected):
 		NetworkManager.ws_disconnected.disconnect(_on_ws_disconnected)
+	if NetworkManager.ping_updated.is_connected(_on_ping_updated):
+		NetworkManager.ping_updated.disconnect(_on_ping_updated)
 	if NetworkManager.world_welcome.is_connected(_on_world_welcome):
 		NetworkManager.world_welcome.disconnect(_on_world_welcome)
 	if NetworkManager.player_joined.is_connected(_on_player_joined):
@@ -59,6 +74,49 @@ func _exit_tree() -> void:
 		NetworkManager.player_left.disconnect(_on_player_left)
 	if NetworkManager.chat_received.is_connected(_on_chat_received):
 		NetworkManager.chat_received.disconnect(_on_chat_received)
+
+func _apply_responsive_world_ui() -> void:
+	var vp := get_viewport().get_visible_rect().size
+	if vp.x <= 0 or vp.y <= 0:
+		return
+	var portrait := vp.y > vp.x
+	hud_hint_label.visible = vp.x >= 760.0
+	hud_spacer.visible = not hud_hint_label.visible
+	chat_ui.configure_for_viewport(vp, MobileLayout.is_mobile)
+	if not _initial_chat_sized:
+		_initial_chat_sized = true
+		if MobileLayout.is_mobile and portrait:
+			chat_ui.set_collapsed(true)
+
+	# Em telas verticais mobile, amplia o campo de visao para ver bem o mapa da floresta
+	if _local_player != null:
+		if portrait:
+			_local_player.set_camera_zoom(1.38)
+		elif MobileLayout.is_mobile:
+			_local_player.set_camera_zoom(1.65)
+		else:
+			_local_player.set_camera_zoom(1.85)
+
+	# Posiciona joystick analogico confortavelmente no canto inferior direito
+	if _joystick != null:
+		_joystick.offset_left = -152.0
+		_joystick.offset_top = -152.0
+		_joystick.offset_right = -16.0
+		_joystick.offset_bottom = -16.0
+
+func _build_virtual_joystick() -> void:
+	_joystick = JOYSTICK_SCRIPT.new()
+	_joystick.name = "VirtualJoystick"
+	_joystick.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	_joystick.offset_left = -152.0
+	_joystick.offset_top = -152.0
+	_joystick.offset_right = -16.0
+	_joystick.offset_bottom = -16.0
+	_joystick.direction_changed.connect(func(vec: Vector2):
+		if _local_player != null:
+			_local_player.set_joystick_dir(vec)
+	)
+	ui_layer.add_child(_joystick)
 
 func _build_forest_map() -> void:
 	var tex_grass: Texture2D = GameState.load_sprite("tile_grass.png")
@@ -94,7 +152,7 @@ func _build_forest_map() -> void:
 
 			ground_layer.add_child(sp)
 
-	# 2. Paredao rochoso ao norte (inspirado na referencia visual)
+	# 2. Paredao rochoso ao norte
 	for x in range(0, MAP_COLS * TILE_SIZE, 64):
 		var cliff := Sprite2D.new()
 		cliff.texture = tex_cliff
@@ -107,7 +165,7 @@ func _build_forest_map() -> void:
 	_add_blocker(Rect2(0, 0, MAP_COLS * TILE_SIZE, 94))
 	_add_blocker(Rect2(2 * TILE_SIZE, 11 * TILE_SIZE, 5 * TILE_SIZE, 5 * TILE_SIZE))
 
-	# 3. Area de Spawn central (clareira acolhedora)
+	# 3. Area de Spawn central
 	var spawn_pad := Sprite2D.new()
 	spawn_pad.texture = tex_spawn
 	spawn_pad.position = SPAWN_CENTER
@@ -153,11 +211,9 @@ func _build_forest_map() -> void:
 	for p in rock_positions:
 		_add_prop("rock_moss.png", p, Vector2(0, -9), Vector2(24, 12), Vector2(0, -3))
 
-	# Lanternas ao redor da area de spawn para clima aconchegante
 	for p in [Vector2(416, 326), Vector2(544, 326), Vector2(480, 228)]:
 		_add_prop("lantern.png", p, Vector2(0, -20), Vector2(10, 8), Vector2(0, -2))
 
-	# Placa de madeira ao lado do spawn
 	_add_prop("signpost.png", Vector2(548, 392), Vector2(0, -13), Vector2(12, 8), Vector2(0, -2))
 
 func _add_prop(tex_name: String, pos: Vector2, sprite_offset: Vector2, col_size: Vector2, col_offset: Vector2) -> void:
@@ -215,18 +271,36 @@ func _spawn_or_update_remote(player_data: Dictionary) -> void:
 	_remote_players[uid] = remote
 
 func _on_ws_connected() -> void:
-	hud_status_label.text = "Online (Supabase)" if Config.is_supabase_mode() else "Online (Local)"
-	hud_status_label.add_theme_color_override("font_color", Color(0.62, 0.94, 0.62))
+	_is_connected = true
+	_refresh_status_label()
 
 func _on_ws_disconnected() -> void:
-	hud_status_label.text = "Desconectado"
-	hud_status_label.add_theme_color_override("font_color", Color(1.0, 0.60, 0.50))
-	chat_ui.add_system_message("Conexao com o servidor perdida.")
+	_is_connected = false
+	hud_status_label.text = "Reconectando..."
+	hud_status_label.add_theme_color_override("font_color", Color(1.0, 0.72, 0.42))
+
+func _on_ping_updated(_ms: int) -> void:
+	if _is_connected:
+		_refresh_status_label()
+
+func _refresh_status_label() -> void:
+	var label_base := "Online" if Config.is_supabase_mode() else "Local"
+	if NetworkManager.ping_ms > 0:
+		hud_status_label.text = "%s • %dms" % [label_base, NetworkManager.ping_ms]
+		if NetworkManager.ping_ms <= 90:
+			hud_status_label.add_theme_color_override("font_color", Color(0.56, 0.95, 0.58))
+		elif NetworkManager.ping_ms <= 180:
+			hud_status_label.add_theme_color_override("font_color", Color(0.98, 0.86, 0.45))
+		else:
+			hud_status_label.add_theme_color_override("font_color", Color(1.0, 0.56, 0.48))
+	else:
+		hud_status_label.text = label_base
+		hud_status_label.add_theme_color_override("font_color", Color(0.56, 0.95, 0.58))
 
 func _on_world_welcome(self_data: Dictionary, players: Array, chat_history: Array, online_count: int) -> void:
 	if _local_player != null and not self_data.is_empty():
 		_local_player.setup(self_data)
-		hud_name_label.text = "Personagem: %s" % str(self_data.get("name", ""))
+		hud_name_label.text = str(self_data.get("name", ""))
 
 	for uid in _remote_players.keys():
 		_remote_players[uid].queue_free()
@@ -238,7 +312,7 @@ func _on_world_welcome(self_data: Dictionary, players: Array, chat_history: Arra
 
 	chat_ui.set_online_count(online_count)
 	chat_ui.clear_messages()
-	chat_ui.add_system_message("Bem-vindo a Floresta Serena! Use WASD/Setas para andar e Enter para falar no Chat Global.")
+	chat_ui.add_system_message("Bem-vindo a Floresta Serena! Use joystick, toque ou WASD para andar.")
 	var my_uid := str(GameState.user.get("id", ""))
 	for m in chat_history:
 		if typeof(m) == TYPE_DICTIONARY:
@@ -257,9 +331,9 @@ func _on_player_joined(player_data: Dictionary, online_count: int) -> void:
 	if not already_here and not pname.is_empty():
 		chat_ui.add_system_message("%s entrou na floresta." % pname)
 
-func _on_player_moved(user_id: String, x: float, y: float, dir: String, moving: bool) -> void:
+func _on_player_moved(user_id: String, x: float, y: float, vx: float, vy: float, dir: String, moving: bool, seq: int) -> void:
 	if _remote_players.has(user_id):
-		_remote_players[user_id].apply_network_move(x, y, dir, moving)
+		_remote_players[user_id].apply_network_move(x, y, vx, vy, dir, moving, seq)
 
 func _on_player_left(user_id: String, character_name: String, online_count: int) -> void:
 	if _remote_players.has(user_id):
@@ -285,48 +359,3 @@ func _on_logout() -> void:
 	NetworkManager.disconnect_world()
 	GameState.clear_session()
 	get_tree().change_scene_to_file("res://scenes/AuthScreen.tscn")
-
-func _build_mobile_dpad() -> void:
-	var pad := Control.new()
-	pad.name = "MobileDPad"
-	pad.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	pad.offset_left = -164
-	pad.offset_top = -164
-	pad.offset_right = -16
-	pad.offset_bottom = -16
-	ui_layer.add_child(pad)
-
-	var dirs := [
-		{"label": "^", "pos": Vector2(50, 0), "vec": Vector2(0, -1)},
-		{"label": "v", "pos": Vector2(50, 96), "vec": Vector2(0, 1)},
-		{"label": "<", "pos": Vector2(0, 48), "vec": Vector2(-1, 0)},
-		{"label": ">", "pos": Vector2(100, 48), "vec": Vector2(1, 0)},
-	]
-
-	for d in dirs:
-		var btn := Button.new()
-		btn.text = d["label"]
-		btn.position = d["pos"]
-		btn.size = Vector2(46, 46)
-		btn.focus_mode = Control.FOCUS_NONE
-		var sb := StyleBoxFlat.new()
-		sb.bg_color = Color(0.10, 0.14, 0.11, 0.62)
-		sb.border_color = Color(0.76, 0.66, 0.44, 0.72)
-		sb.set_border_width_all(1)
-		sb.set_corner_radius_all(10)
-		var sb_p := sb.duplicate()
-		sb_p.bg_color = Color(0.28, 0.44, 0.25, 0.85)
-		btn.add_theme_stylebox_override("normal", sb)
-		btn.add_theme_stylebox_override("hover", sb)
-		btn.add_theme_stylebox_override("pressed", sb_p)
-		btn.add_theme_font_size_override("font_size", 18)
-		var vec: Vector2 = d["vec"]
-		btn.button_down.connect(func():
-			if _local_player != null:
-				_local_player.set_dpad_dir(vec)
-		)
-		btn.button_up.connect(func():
-			if _local_player != null:
-				_local_player.set_dpad_dir(Vector2.ZERO)
-		)
-		pad.add_child(btn)

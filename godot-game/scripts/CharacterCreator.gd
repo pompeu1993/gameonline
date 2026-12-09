@@ -14,6 +14,12 @@ const CharacterVisualScript := preload("res://scripts/CharacterVisual.gd")
 
 var _preview_char: Node2D
 
+@onready var panel: PanelContainer = $Center/Panel
+@onready var margin_box: MarginContainer = $Center/Panel/Margin
+@onready var main_hbox: HBoxContainer = $Center/Panel/Margin/HBox
+@onready var left_col: VBoxContainer = $Center/Panel/Margin/HBox/LeftCol
+@onready var right_col: VBoxContainer = $Center/Panel/Margin/HBox/RightCol
+@onready var preview_box: PanelContainer = $Center/Panel/Margin/HBox/LeftCol/PreviewBox
 @onready var preview_anchor: Node2D = $Center/Panel/Margin/HBox/LeftCol/PreviewBox/PreviewViewport/PreviewAnchor
 @onready var name_input: LineEdit = $Center/Panel/Margin/HBox/RightCol/NameInput
 @onready var hair_label: Label = $Center/Panel/Margin/HBox/RightCol/HairStyleRow/HairStyleLabel
@@ -84,7 +90,42 @@ func _ready() -> void:
 	)
 
 	_refresh_preview()
+	_apply_responsive_layout()
+	get_viewport().size_changed.connect(_apply_responsive_layout)
 	name_input.grab_focus()
+
+var _vertical_container: VBoxContainer = null
+
+func _apply_responsive_layout() -> void:
+	var vp := get_viewport_rect().size
+	if vp.x <= 0:
+		return
+	var portrait := vp.x < 700.0
+	if portrait:
+		if _vertical_container == null:
+			_vertical_container = VBoxContainer.new()
+			_vertical_container.add_theme_constant_override("separation", 10)
+			margin_box.add_child(_vertical_container)
+		if left_col.get_parent() != _vertical_container:
+			left_col.reparent(_vertical_container)
+			right_col.reparent(_vertical_container)
+		main_hbox.visible = false
+		_vertical_container.visible = true
+		panel.custom_minimum_size = Vector2(minf(470.0, maxf(300.0, vp.x - 24.0)), 0)
+		preview_box.custom_minimum_size = Vector2(180, 156)
+		preview_anchor.position = Vector2(90, 126)
+		_preview_char.scale = Vector2(3.4, 3.4)
+	else:
+		if left_col.get_parent() != main_hbox:
+			left_col.reparent(main_hbox)
+			right_col.reparent(main_hbox)
+		main_hbox.visible = true
+		if _vertical_container != null:
+			_vertical_container.visible = false
+		panel.custom_minimum_size = Vector2(720, 440)
+		preview_box.custom_minimum_size = Vector2(220, 240)
+		preview_anchor.position = Vector2(108, 184)
+		_preview_char.scale = Vector2(4.5, 4.5)
 
 func _exit_tree() -> void:
 	if NetworkManager.character_created.is_connected(_on_character_created):

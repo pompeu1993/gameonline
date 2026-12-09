@@ -7,18 +7,27 @@ signal character_create_failed(error_message: String)
 
 signal ws_connected
 signal ws_disconnected
+signal ping_updated(ms: int)
 signal world_welcome(self_data: Dictionary, players: Array, chat_history: Array, online_count: int)
 signal player_joined(player_data: Dictionary, online_count: int)
-signal player_moved(user_id: String, x: float, y: float, dir: String, moving: bool)
+signal player_moved(user_id: String, x: float, y: float, vx: float, vy: float, dir: String, moving: bool, seq: int)
 signal player_left(user_id: String, character_name: String, online_count: int)
 signal chat_received(msg: Dictionary)
 
 const REALTIME_TOPIC := "realtime:forest_world"
 
+var ping_ms: int = 0
+
 var _ws: WebSocketPeer = null
 var _ws_was_open: bool = false
 var _ws_auth_sent: bool = false
+var _should_stay_connected: bool = false
+var _reconnect_timer: float = 0.0
+var _reconnect_delay: float = 1.5
+
 var _ping_timer: float = 0.0
+var _ping_sent_msec: int = 0
+var _ping_ref: String = ""
 
 # Estado especifico do Supabase Realtime (Phoenix Channels)
 var _sb_ref: int = 0
@@ -26,10 +35,18 @@ var _sb_joined: bool = false
 var _sb_presence_players: Dictionary = {} # user_id -> player_dict
 var _sb_pos_save_timer: float = 0.0
 var _sb_last_pos: Vector2 = Vector2(480, 360)
+var _sb_last_dir: String = "down"
+var _sb_last_moving: bool = false
 var _sb_pos_dirty: bool = false
+var _move_seq: int = 0
 
 func _process(delta: float) -> void:
+	# Reconexao automatica (essencial no mobile ao trocar Wi-Fi/4G ou minimizar tela)
 	if _ws == null:
+		if _should_stay_connected and not GameState.token.is_empty():
+			_reconnect_timer -= delta
+			if _reconnect_timer <= 0.0:
+				_open_ws()
 		return
 
 	_ws.poll()
@@ -38,6 +55,7 @@ func _process(delta: float) -> void:
 	if state == WebSocketPeer.STATE_OPEN:
 		if not _ws_was_open:
 			_ws_was_open = true
+			_reconnect_delay = 1.5
 			ws_connected.emit()
 			if Config.is_supabase_mode():
 				_sb_join_channel()
@@ -46,17 +64,21 @@ func _process(delta: float) -> void:
 			_ws_auth_sent = true
 			_send_ws_json({"type": "auth", "token": GameState.token})
 
+		# Heartbeat + medicao real de ping a cada 5s (mantem socket mobile sempre ativo!)
 		_ping_timer += delta
-		if _ping_timer >= 20.0:
+		if _ping_timer >= 5.0:
 			_ping_timer = 0.0
 			if Config.is_supabase_mode():
 				_sb_send_heartbeat()
 			else:
+				_ping_sent_msec = Time.get_ticks_msec()
 				_send_ws_json({"type": "ping"})
 
+		# Persiste posicao no Postgres sem competir com o trafego de movimento
 		if Config.is_supabase_mode() and _sb_pos_dirty:
 			_sb_pos_save_timer += delta
-			if _sb_pos_save_timer >= 6.0:
+			var save_interval := 2.0 if not _sb_last_moving else 12.0
+			if _sb_pos_save_timer >= save_interval:
 				_sb_pos_save_timer = 0.0
 				_sb_pos_dirty = false
 				_sb_rpc("rpc_update_position", {
@@ -65,12 +87,28 @@ func _process(delta: float) -> void:
 					"p_y": _sb_last_pos.y,
 				}, func(_r, _c, _d): pass)
 
+		# Drena todos os pacotes recebidos neste frame e coalesciona movimentos por jogador
+		# (evita acumulo/atraso de fila se o navegador mobile pausar por alguns ms)
+		var latest_moves: Dictionary = {} # user_id -> move_dict
 		while _ws.get_available_packet_count() > 0:
 			var raw := _ws.get_packet().get_string_from_utf8()
 			if Config.is_supabase_mode():
-				_handle_sb_packet(raw)
+				_handle_sb_packet(raw, latest_moves)
 			else:
-				_handle_local_ws_packet(raw)
+				_handle_local_ws_packet(raw, latest_moves)
+
+		for uid in latest_moves.keys():
+			var mv: Dictionary = latest_moves[uid]
+			player_moved.emit(
+				uid,
+				float(mv["x"]),
+				float(mv["y"]),
+				float(mv["vx"]),
+				float(mv["vy"]),
+				str(mv["dir"]),
+				bool(mv["moving"]),
+				int(mv["seq"])
+			)
 
 	elif state == WebSocketPeer.STATE_CLOSED:
 		var was_open := _ws_was_open
@@ -80,6 +118,9 @@ func _process(delta: float) -> void:
 		_sb_joined = false
 		if was_open:
 			ws_disconnected.emit()
+		if _should_stay_connected:
+			_reconnect_timer = _reconnect_delay
+			_reconnect_delay = minf(_reconnect_delay * 1.6, 6.0)
 
 # ============================================================================
 # AUTH E PERSONAGEM (Supabase RPC ou Servidor Local)
@@ -119,8 +160,17 @@ func connect_world() -> void:
 	disconnect_world()
 	if GameState.token.is_empty():
 		return
+	_should_stay_connected = true
+	_reconnect_delay = 1.5
+	_open_ws()
 
+func _open_ws() -> void:
+	if _ws != null:
+		_ws.close(1000)
+		_ws = null
 	_ws = WebSocketPeer.new()
+	_ws.inbound_buffer_size = 131072
+	_ws.outbound_buffer_size = 131072
 	_ws_was_open = false
 	_ws_auth_sent = false
 	_sb_joined = false
@@ -138,8 +188,10 @@ func connect_world() -> void:
 		push_warning("Falha ao abrir WebSocket: %s" % str(err))
 		_ws = null
 		ws_disconnected.emit()
+		_reconnect_timer = _reconnect_delay
 
 func disconnect_world() -> void:
+	_should_stay_connected = false
 	if _ws != null:
 		if Config.is_supabase_mode() and _sb_pos_dirty and not GameState.token.is_empty():
 			_sb_pos_dirty = false
@@ -155,29 +207,40 @@ func disconnect_world() -> void:
 	_sb_joined = false
 	_sb_presence_players.clear()
 
-func send_move(pos: Vector2, dir: String, moving: bool) -> void:
-	if _ws == null or _ws.get_ready_state() != WebSocketPeer.STATE_OPEN:
-		return
+func send_move(pos: Vector2, vel: Vector2, dir: String, moving: bool) -> void:
 	var rx := roundf(pos.x * 10.0) / 10.0
 	var ry := roundf(pos.y * 10.0) / 10.0
+	var vx := roundf(vel.x)
+	var vy := roundf(vel.y)
 
+	_sb_last_pos = Vector2(rx, ry)
+	_sb_last_dir = dir
+	_sb_last_moving = moving
+	_sb_pos_dirty = true
+
+	if _ws == null or _ws.get_ready_state() != WebSocketPeer.STATE_OPEN:
+		return
+
+	_move_seq += 1
 	if Config.is_supabase_mode():
 		if not _sb_joined:
 			return
-		_sb_last_pos = Vector2(rx, ry)
-		_sb_pos_dirty = true
+		# Pacote ultra-compacto (~75 bytes) para minimizar latencia e uso da cota Realtime
 		_send_ws_json({
 			"topic": REALTIME_TOPIC,
 			"event": "broadcast",
 			"payload": {
 				"type": "broadcast",
-				"event": "move",
+				"event": "m",
 				"payload": {
-					"user_id": str(GameState.user.get("id", "")),
+					"u": str(GameState.user.get("id", "")),
 					"x": rx,
 					"y": ry,
-					"dir": dir,
-					"moving": moving,
+					"vx": vx,
+					"vy": vy,
+					"d": _pack_dir(dir),
+					"m": 1 if moving else 0,
+					"s": _move_seq,
 				},
 			},
 			"ref": _next_ref(),
@@ -187,8 +250,11 @@ func send_move(pos: Vector2, dir: String, moving: bool) -> void:
 			"type": "move",
 			"x": rx,
 			"y": ry,
+			"vx": vx,
+			"vy": vy,
 			"dir": dir,
 			"moving": moving,
+			"seq": _move_seq,
 		})
 
 func send_chat(message: String) -> void:
@@ -203,6 +269,8 @@ func send_chat(message: String) -> void:
 			if not bool(data.get("ok", false)):
 				return
 			var msg_obj: Dictionary = data.get("message", {})
+			# Exibe instantaneamente para voce (0ms extra) e envia via Broadcast para os demais
+			chat_received.emit(msg_obj)
 			if _ws != null and _ws.get_ready_state() == WebSocketPeer.STATE_OPEN and _sb_joined:
 				_send_ws_json({
 					"topic": REALTIME_TOPIC,
@@ -214,8 +282,6 @@ func send_chat(message: String) -> void:
 					},
 					"ref": _next_ref(),
 				})
-			else:
-				chat_received.emit(msg_obj)
 		)
 	else:
 		if _ws == null or _ws.get_ready_state() != WebSocketPeer.STATE_OPEN:
@@ -227,8 +293,22 @@ func _send_ws_json(data: Dictionary) -> void:
 		return
 	_ws.send_text(JSON.stringify(data))
 
+func _pack_dir(d: String) -> String:
+	match d:
+		"up": return "u"
+		"left": return "l"
+		"right": return "r"
+		_: return "d"
+
+func _unpack_dir(d: String) -> String:
+	match d:
+		"u", "up": return "up"
+		"l", "left": return "left"
+		"r", "right": return "right"
+		_: return "down"
+
 # ============================================================================
-# SUPABASE REALTIME (PHOENIX CHANNELS)
+# SUPABASE REALTIME (PHOENIX CHANNELS - SELF: FALSE PARA CORTAR 50% DO TRAFEGO)
 # ============================================================================
 
 func _next_ref() -> String:
@@ -242,7 +322,7 @@ func _sb_join_channel() -> void:
 		"event": "phx_join",
 		"payload": {
 			"config": {
-				"broadcast": {"self": true, "ack": false},
+				"broadcast": {"self": false, "ack": false},
 				"presence": {"key": my_uid},
 			}
 		},
@@ -250,20 +330,21 @@ func _sb_join_channel() -> void:
 	})
 
 func _sb_send_heartbeat() -> void:
+	_ping_ref = _next_ref()
+	_ping_sent_msec = Time.get_ticks_msec()
 	_send_ws_json({
 		"topic": "phoenix",
 		"event": "heartbeat",
 		"payload": {},
-		"ref": _next_ref(),
+		"ref": _ping_ref,
 	})
 
-func _sb_track_self() -> void:
+func _build_self_state() -> Dictionary:
 	var ch := GameState.character
 	var my_uid := str(GameState.user.get("id", ""))
-	var sx := float(ch.get("pos_x", ch.get("x", 480.0)))
-	var sy := float(ch.get("pos_y", ch.get("y", 360.0)))
-	_sb_last_pos = Vector2(sx, sy)
-	var self_state := {
+	var sx := _sb_last_pos.x if _sb_pos_dirty else float(ch.get("pos_x", ch.get("x", 480.0)))
+	var sy := _sb_last_pos.y if _sb_pos_dirty else float(ch.get("pos_y", ch.get("y", 360.0)))
+	return {
 		"user_id": my_uid,
 		"name": str(ch.get("name", "Aventureiro")),
 		"skin_color": str(ch.get("skin_color", "#f7d5b8")),
@@ -273,10 +354,16 @@ func _sb_track_self() -> void:
 		"outfit_color": str(ch.get("outfit_color", "#3f7ec2")),
 		"x": sx,
 		"y": sy,
-		"dir": "down",
-		"moving": false,
+		"dir": _sb_last_dir,
+		"moving": _sb_last_moving,
 	}
+
+func _sb_track_self() -> void:
+	var my_uid := str(GameState.user.get("id", ""))
+	var self_state := _build_self_state()
+	_sb_last_pos = Vector2(float(self_state["x"]), float(self_state["y"]))
 	_sb_presence_players[my_uid] = self_state
+
 	_send_ws_json({
 		"topic": REALTIME_TOPIC,
 		"event": "presence",
@@ -288,6 +375,21 @@ func _sb_track_self() -> void:
 		"ref": _next_ref(),
 	})
 
+	# Pede a posicao REAL atual de quem ja esta online no mapa (evita ver jogadores presos no spawn antigo)
+	_send_ws_json({
+		"topic": REALTIME_TOPIC,
+		"event": "broadcast",
+		"payload": {
+			"type": "broadcast",
+			"event": "sync_req",
+			"payload": {"u": my_uid},
+		},
+		"ref": _next_ref(),
+	})
+
+	# Mede o primeiro ping logo ao entrar
+	_sb_send_heartbeat()
+
 	# Carrega historico de chat do banco Supabase e emite welcome
 	_sb_rpc("rpc_get_chat_history", {"p_limit": 40}, func(_res: int, _code: int, data: Dictionary):
 		var history: Array = data.get("messages", []) if typeof(data) == TYPE_DICTIONARY else []
@@ -298,7 +400,7 @@ func _sb_track_self() -> void:
 		world_welcome.emit(self_state, others, history, max(1, _sb_presence_players.size()))
 	)
 
-func _handle_sb_packet(raw: String) -> void:
+func _handle_sb_packet(raw: String, latest_moves: Dictionary) -> void:
 	var parsed = JSON.parse_string(raw)
 	if typeof(parsed) != TYPE_DICTIONARY:
 		return
@@ -312,6 +414,11 @@ func _handle_sb_packet(raw: String) -> void:
 
 	match ev:
 		"phx_reply":
+			var ref := str(parsed.get("ref", ""))
+			if not _ping_ref.is_empty() and ref == _ping_ref and _ping_sent_msec > 0:
+				ping_ms = maxi(1, Time.get_ticks_msec() - _ping_sent_msec)
+				_ping_ref = ""
+				ping_updated.emit(ping_ms)
 			if not _sb_joined and str(parsed.get("topic", "")) == REALTIME_TOPIC and str(payload.get("status", "")) == "ok":
 				_sb_joined = true
 				_sb_track_self()
@@ -353,19 +460,53 @@ func _handle_sb_packet(raw: String) -> void:
 			var b_data = payload.get("payload", {})
 			if typeof(b_data) != TYPE_DICTIONARY:
 				return
-			if b_event == "move":
+			if b_event == "m" or b_event == "move":
+				var uid := str(b_data.get("u", b_data.get("user_id", "")))
+				if uid.is_empty() or uid == my_uid:
+					return
+				latest_moves[uid] = {
+					"x": float(b_data.get("x", 480.0)),
+					"y": float(b_data.get("y", 360.0)),
+					"vx": float(b_data.get("vx", 0.0)),
+					"vy": float(b_data.get("vy", 0.0)),
+					"dir": _unpack_dir(str(b_data.get("d", b_data.get("dir", "d")))),
+					"moving": bool(b_data.get("m", b_data.get("moving", false))),
+					"seq": int(b_data.get("s", b_data.get("seq", 0))),
+				}
+			elif b_event == "sync_req":
+				var from_uid := str(b_data.get("u", ""))
+				if not from_uid.is_empty() and from_uid != my_uid and _sb_joined:
+					_send_ws_json({
+						"topic": REALTIME_TOPIC,
+						"event": "broadcast",
+						"payload": {
+							"type": "broadcast",
+							"event": "sync_pos",
+							"payload": _build_self_state(),
+						},
+						"ref": _next_ref(),
+					})
+			elif b_event == "sync_pos":
 				var uid := str(b_data.get("user_id", ""))
 				if uid.is_empty() or uid == my_uid:
 					return
-				player_moved.emit(
-					uid,
-					float(b_data.get("x", 480.0)),
-					float(b_data.get("y", 360.0)),
-					str(b_data.get("dir", "down")),
-					bool(b_data.get("moving", false))
-				)
+				var existed := _sb_presence_players.has(uid)
+				_sb_presence_players[uid] = b_data
+				if not existed:
+					player_joined.emit(b_data, _sb_presence_players.size())
+				latest_moves[uid] = {
+					"x": float(b_data.get("x", 480.0)),
+					"y": float(b_data.get("y", 360.0)),
+					"vx": 0.0,
+					"vy": 0.0,
+					"dir": _unpack_dir(str(b_data.get("dir", "down"))),
+					"moving": bool(b_data.get("moving", false)),
+					"seq": 0,
+				}
 			elif b_event == "chat":
-				chat_received.emit(b_data)
+				var uid := str(b_data.get("user_id", ""))
+				if uid != my_uid:
+					chat_received.emit(b_data)
 
 func _extract_presence_meta(entry) -> Dictionary:
 	if typeof(entry) != TYPE_DICTIONARY:
@@ -379,13 +520,17 @@ func _extract_presence_meta(entry) -> Dictionary:
 # PROTOCOLO LOCAL (Node.js + SQLite)
 # ============================================================================
 
-func _handle_local_ws_packet(raw: String) -> void:
+func _handle_local_ws_packet(raw: String, latest_moves: Dictionary) -> void:
 	var parsed = JSON.parse_string(raw)
 	if typeof(parsed) != TYPE_DICTIONARY:
 		return
 
 	var msg_type := str(parsed.get("type", ""))
 	match msg_type:
+		"pong":
+			if _ping_sent_msec > 0:
+				ping_ms = maxi(1, Time.get_ticks_msec() - _ping_sent_msec)
+				ping_updated.emit(ping_ms)
 		"welcome":
 			var self_data: Dictionary = parsed.get("self", {})
 			var players: Array = parsed.get("players", [])
@@ -397,13 +542,17 @@ func _handle_local_ws_packet(raw: String) -> void:
 		"player_joined":
 			player_joined.emit(parsed.get("player", {}), int(parsed.get("online_count", 1)))
 		"player_moved":
-			player_moved.emit(
-				str(parsed.get("user_id", "")),
-				float(parsed.get("x", 0.0)),
-				float(parsed.get("y", 0.0)),
-				str(parsed.get("dir", "down")),
-				bool(parsed.get("moving", false))
-			)
+			var uid := str(parsed.get("user_id", ""))
+			if not uid.is_empty():
+				latest_moves[uid] = {
+					"x": float(parsed.get("x", 0.0)),
+					"y": float(parsed.get("y", 0.0)),
+					"vx": float(parsed.get("vx", 0.0)),
+					"vy": float(parsed.get("vy", 0.0)),
+					"dir": str(parsed.get("dir", "down")),
+					"moving": bool(parsed.get("moving", false)),
+					"seq": int(parsed.get("seq", 0)),
+				}
 		"player_left":
 			player_left.emit(
 				str(parsed.get("user_id", "")),
